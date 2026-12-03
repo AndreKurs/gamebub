@@ -1,0 +1,10 @@
+FROM gamebub-vivado:2025.2-artix7
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+      build-essential ca-certificates curl git openjdk-21-jdk-headless python3-venv && \
+    rm -rf /var/lib/apt/lists/* && \
+    python3 -m venv /opt/gateware && \
+    /opt/gateware/bin/pip install --no-cache-dir edalize==0.6.8 heatshrink2==0.15.0
+
+ENV PATH=/opt/gateware/bin:$PATH \
+    COURSIER_REPOSITORIES=https://repo.maven.apache.org/maven2

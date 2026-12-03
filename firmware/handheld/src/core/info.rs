@@ -17,6 +17,7 @@ pub const DIR_CORES: &str = "/sdcard/cores/";
 const MAX_CORE_BITSTREAMS: usize = 16;
 const MAX_CORE_FILES: usize = 16;
 const MAX_CORE_SETTINGS: usize = 16;
+const MAX_FILE_LABEL_BYTES: usize = 16;
 const FRAMEWORK_ADDR_START: u32 = 0xF000_0000;
 const MIN_TRANSFER_SPEED_KBS: u32 = 1_000;
 const MAX_TRANSFER_SPEED_KBS: u32 = 1_000_000;
@@ -54,7 +55,8 @@ pub enum CoreCartridgeMode {
 #[derive(Deserialize)]
 pub struct CoreFile {
     pub id: u16,
-    pub label: ArrayString<16>,
+    #[serde(deserialize_with = "deserialize_file_label")]
+    pub label: ArrayString<MAX_FILE_LABEL_BYTES>,
 
     /// If set, the file will be loaded from this path relative to the asset path.
     #[serde(default)]
@@ -278,7 +280,8 @@ pub fn get_core(id: &str) -> Result<CoreInfo, String> {
 
     #[derive(Deserialize)]
     struct JsonCoreInfo {
-        min_firmware: FirmwareVersion,
+        // Older packages were published before this field was required.
+        min_firmware: Option<FirmwareVersion>,
         metadata: JsonCoreMetadata,
         #[serde(deserialize_with = "deserialize_bounded_vec::<_, _, MAX_CORE_BITSTREAMS>")]
         bitstreams: Vec<JsonCoreBitstream>,
@@ -308,10 +311,13 @@ pub fn get_core(id: &str) -> Result<CoreInfo, String> {
     let json_core: JsonCoreInfo = try_read_json(&core_dir, "core.json")?
         .ok_or_else(|| format!("Missing core.json in /cores/{id}"))?;
 
-    if FIRMWARE_VERSION < json_core.min_firmware {
+    if let Some(min_firmware) = json_core
+        .min_firmware
+        .filter(|&version| FIRMWARE_VERSION < version)
+    {
         return Err(format!(
             "Core requires firmware {} or later\n(installed: {})",
-            json_core.min_firmware, FIRMWARE_VERSION,
+            min_firmware, FIRMWARE_VERSION,
         ));
     }
 
@@ -488,6 +494,30 @@ fn get_device_target() -> &'static str {
     const TARGET: &str = "gamebub_rev4";
 
     TARGET
+}
+
+fn deserialize_file_label<'de, D>(
+    deserializer: D,
+) -> Result<ArrayString<MAX_FILE_LABEL_BYTES>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    struct FileLabel;
+
+    impl<'de> serde::de::Visitor<'de> for FileLabel {
+        type Value = ArrayString<MAX_FILE_LABEL_BYTES>;
+
+        fn expecting(&self, formatter: &mut std::fmt::Formatter) -> std::fmt::Result {
+            formatter.write_str("a file label")
+        }
+
+        fn visit_str<E: serde::de::Error>(self, label: &str) -> Result<Self::Value, E> {
+            let end = label.floor_char_boundary(MAX_FILE_LABEL_BYTES);
+            ArrayString::from(&label[..end]).map_err(E::custom)
+        }
+    }
+
+    deserializer.deserialize_str(FileLabel)
 }
 
 /// Serde helper to deserialize a Vec with an upper bound enforced during parsing.
