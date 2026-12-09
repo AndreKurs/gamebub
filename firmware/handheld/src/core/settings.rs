@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::{collections::BTreeMap, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -6,16 +6,42 @@ use crate::core::{CoreManager, CoreSetting};
 use crate::device::Device;
 use crate::ui::CoreSettingUiItem;
 
-#[derive(Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct CoreSettings {
     /// A list of files and their most recently selected paths.
     pub file_paths: Vec<(u16, PathBuf)>,
 
     /// List of persisted settings.
     pub settings: Vec<(u16, u32)>,
+
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub dip_switches: BTreeMap<String, Vec<(u16, u32)>>,
 }
 
 impl CoreManager {
+    pub(super) fn load_dip_switches(&mut self) -> Result<(), super::CoreError> {
+        let core = self.core_info.as_mut().unwrap();
+        let Some(asset) = core.files.iter().position(|file| file.id == 0)
+            .and_then(|index| self.selected_files[index].as_ref()) else {
+            return Ok(());
+        };
+        let Some(descriptor) = core.load_dip_switches(asset).map_err(super::CoreError::Other)? else {
+            return Ok(());
+        };
+        let settings = self.core_settings.as_mut().unwrap();
+        let saved = settings.dip_switches.get(descriptor.profile.as_str());
+        self.dip_switch_profile = Some((descriptor.profile.to_string(), core.settings.len()));
+        settings.settings.extend(descriptor.settings.iter().map(|setting| {
+            let value = saved.and_then(|values| values.iter().find(|entry| entry.0 == setting.id))
+                .map(|entry| entry.1)
+                .filter(|&value| setting.is_valid_value(value))
+                .unwrap_or(setting.default);
+            (setting.id, value)
+        }));
+        core.settings.extend(descriptor.settings);
+        Ok(())
+    }
+
     pub fn ui_load_settings(&self) {
         use super::CoreSettingType::*;
         let core = match self.core_info.as_ref() {
@@ -26,7 +52,8 @@ impl CoreManager {
         let list = core
             .settings
             .iter()
-            .map(|setting| {
+            .enumerate()
+            .map(|(index, setting)| {
                 let id = setting.id;
 
                 // This is the underlying u32 value, which is not the same as the UI value.
@@ -51,6 +78,8 @@ impl CoreManager {
                 };
                 CoreSettingUiItem {
                     id,
+                    dip_switch: self.dip_switch_profile.as_ref()
+                        .is_some_and(|(_, start)| index >= *start),
                     label: setting.label.clone(),
                     setting_type: match &setting.inner {
                         Action { .. } => crate::ui::slint::CoreSettingType::Action,

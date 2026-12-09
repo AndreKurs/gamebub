@@ -46,6 +46,7 @@ pub struct CoreManager {
     core_info: Option<info::CoreInfo>,
     core_handler: CoreHandlerImpl,
     core_settings: Option<CoreSettings>,
+    dip_switch_profile: Option<(String, usize)>,
     selected_files: Vec<Option<PathBuf>>,
     /// The currently open on-demand file, if any.
     open_on_demand_file: Option<OnDemandFile>,
@@ -72,6 +73,7 @@ impl CoreManager {
             stage: Stage::Idle,
             core_handler: CoreHandlerImpl::None,
             core_settings: None,
+            dip_switch_profile: None,
             selected_files: Vec::new(),
             open_on_demand_file: None,
             run_cartridge: false,
@@ -218,6 +220,7 @@ impl CoreManager {
         self.core_info = None;
         self.core_handler = CoreHandlerImpl::None;
         self.core_settings = None;
+        self.dip_switch_profile = None;
         self.stage = Stage::Idle;
         self.selected_files.clear();
         self.open_on_demand_file = None;
@@ -298,6 +301,7 @@ impl CoreManager {
         }
 
         self.load_files()?;
+        self.load_dip_switches()?;
 
         // Transmit initial settings values
         {

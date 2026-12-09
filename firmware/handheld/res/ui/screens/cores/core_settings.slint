@@ -67,9 +67,11 @@ export component CoreSettingList inherits FocusScope {
     vertical-stretch: 1;
     preferred-width: 100%;
     preferred-height: 100%;
+    property <bool> in-dip-switches: false;
+    property <int> parent-item: 0;
 
     function set-current-value(entry: CoreSetting, val: int) {
-        Backend.core-settings[i-list.current-item] = {
+        i-list.model[i-list.current-item] = {
             id: entry.id,
             label: entry.label,
             type: entry.type,
@@ -80,7 +82,11 @@ export component CoreSettingList inherits FocusScope {
     }
 
     function activate-item(entry: CoreSetting) {
-        if (entry.type == CoreSettingType.action) {
+        if (entry.type == CoreSettingType.submenu) {
+            root.parent-item = i-list.current-item;
+            root.in-dip-switches = true;
+            i-list.current-item = 0;
+        } else if (entry.type == CoreSettingType.action) {
             Backend.game-settings-set(entry.id, entry.value);
         } else if (entry.type == CoreSettingType.checkbox) {
             root.set-current-value(entry, (entry.value == 0) ? 1 : 0);
@@ -106,9 +112,15 @@ export component CoreSettingList inherits FocusScope {
     i-list := CoreSettingListBase {
         width: 100%;
         height: 100%;
+        model: root.in-dip-switches ? Backend.dip-switches : Backend.core-settings;
     }
 
     key-pressed(event) => {
+        if (event.text == "b" && !event.repeat && root.in-dip-switches) {
+            root.in-dip-switches = false;
+            i-list.current-item = root.parent-item;
+            return accept;
+        }
         if (event.text == Key.UpArrow) {
             i-list.select-up();
             return accept;

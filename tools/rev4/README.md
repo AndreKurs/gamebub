@@ -2,6 +2,8 @@
 
 The `1.1.0-beta.5` candidate builds on upstream `v1.1-beta` at `5fea4639fc638c003d11af91559166e17140d01e` and HDMI submodule `380c974933ce0221aeed8bbf8f667d2dd0027961`. The loader accepts legacy metadata with no `min_firmware` field and fits overlong file labels into its existing 16-byte display field at a UTF-8 boundary. Explicit firmware requirements are checked against the version reported by the application.
 
+For cores that declare `hardware.dip_switch_address`, this firmware reads `<image>.dips.json` next to the selected game image. **Settings → DIP Switches** shows that game's controls, including lists with up to 16 choices. Overrides are stored by set and switch layout. Launching an image without a sidecar uses its factory DIP defaults.
+
 Build in the ARM64/VZ Colima `quartus` profile. Verify the Rosetta binfmt handler with a native ARM64 helper before building or running the AMD64 Vivado image. This workspace already has `gamebub-vivado:2025.2-artix7`. The MCU build uses native Linux ARM64, Espressif Rust 1.93.0.0 and ESP-IDF v5.4.3.
 
 ```sh

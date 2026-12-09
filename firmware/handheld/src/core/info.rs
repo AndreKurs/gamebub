@@ -39,6 +39,7 @@ pub struct CoreInfo {
     pub core_dir: PathBuf,
     pub files: Vec<CoreFile>,
     pub settings: Vec<CoreSetting>,
+    pub dip_switch_address: Option<u32>,
     pub bitstream: PathBuf,
     pub uses_cartridge: CoreCartridgeMode,
 }
@@ -142,7 +143,7 @@ pub enum CoreSettingType {
         value: u32,
     },
     List {
-        items: ArrayVec<CoreSettingListItem, 8>,
+        items: ArrayVec<CoreSettingListItem, 16>,
     },
 }
 
@@ -170,6 +171,45 @@ impl CoreInfo {
         p.add_extension("json");
         p
     }
+
+    pub fn load_dip_switches(&self, asset: &Path) -> Result<Option<DipSwitches>, String> {
+        let Some(address) = self.dip_switch_address else {
+            return Ok(None);
+        };
+        let Some(filename) = asset.file_name().and_then(|filename| filename.to_str()) else {
+            return Ok(None);
+        };
+        let sidecar = format!("{filename}.dips.json");
+        let Some(descriptor) = try_read_json::<DipSwitches>(
+            asset.parent().unwrap_or(Path::new(".")), &sidecar
+        )? else {
+            return Ok(None);
+        };
+        validate_settings(&descriptor.settings)?;
+        let mut used = 0;
+        for setting in &descriptor.settings {
+            let field = !setting.mask;
+            let CoreSettingType::List { items } = &setting.inner else {
+                return Err(format!("{sidecar}: DIP switch settings must be lists"));
+            };
+            if setting.address != address || field == 0 || field == u32::MAX
+                || field & used != 0 || items.len() < 2
+                || self.settings.iter().any(|entry| entry.id == setting.id)
+                || items.iter().any(|item| item.value & setting.mask != 0)
+            {
+                return Err(format!("{sidecar}: invalid DIP switch {}", setting.id));
+            }
+            used |= field;
+        }
+        Ok(Some(descriptor))
+    }
+}
+
+#[derive(Deserialize)]
+pub struct DipSwitches {
+    pub profile: ArrayString<64>,
+    #[serde(deserialize_with = "deserialize_bounded_vec::<_, _, MAX_CORE_SETTINGS>")]
+    pub settings: Vec<CoreSetting>,
 }
 
 /// Get a list of all available cores.
@@ -276,6 +316,7 @@ pub fn get_core(id: &str) -> Result<CoreInfo, String> {
         #[serde(default)]
         #[expect(unused)]
         pub cartridge_selectable: bool,
+        pub dip_switch_address: Option<u32>,
     }
 
     #[derive(Deserialize)]
@@ -353,6 +394,13 @@ pub fn get_core(id: &str) -> Result<CoreInfo, String> {
         .map(|s| s.settings)
         .unwrap_or_default();
     validate_settings(&settings)?;
+    let dip_switch_address = json_core.hardware.dip_switch_address;
+    if dip_switch_address.is_some_and(|address| {
+        address % 4 != 0 || address >= FRAMEWORK_ADDR_START
+            || settings.iter().any(|setting| setting.address == address)
+    }) {
+        return Err("core.json: invalid dip_switch_address".into());
+    }
 
     let files = try_read_json::<JsonFiles>(&core_dir, "files.json")?
         .map(|f| f.files)
@@ -368,6 +416,7 @@ pub fn get_core(id: &str) -> Result<CoreInfo, String> {
         files,
         bitstream: bitstream_path,
         settings,
+        dip_switch_address,
         core_dir,
     })
 }

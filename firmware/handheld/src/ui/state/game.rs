@@ -13,6 +13,7 @@ use super::UiState;
 
 pub struct CoreSettingUiItem {
     pub id: u16,
+    pub dip_switch: bool,
     pub label: SharedString,
     pub setting_type: CoreSettingType,
     pub value: u32,
@@ -39,6 +40,7 @@ impl UiState {
             let root: crate::ui::slint::MainWindow = state.root.unwrap();
             let backend = root.global::<Backend>();
             backend.set_core_settings(ModelRc::default());
+            backend.set_dip_switches(ModelRc::default());
 
             // Fetch new settings
             worker::send(worker::Message::CoreSettingsLoad);
@@ -68,20 +70,33 @@ impl UiState {
     }
 
     pub fn game_settings_list(&mut self, list: Vec<CoreSettingUiItem>) {
-        let list = ModelRc::from(Rc::new(VecModel::from(
-            list.into_iter()
-                .map(|item| crate::ui::slint::CoreSetting {
-                    id: item.id as i32,
-                    label: item.label,
-                    r#type: item.setting_type,
-                    value: item.value as i32,
-                    choices: ModelRc::from(Rc::new(VecModel::from(item.choices))),
-                })
-                .collect::<Vec<_>>(),
-        )));
+        let mut settings = Vec::new();
+        let mut dip_switches = Vec::new();
+        for item in list {
+            let entry = crate::ui::slint::CoreSetting {
+                id: item.id as i32,
+                label: item.label,
+                r#type: item.setting_type,
+                value: item.value as i32,
+                choices: ModelRc::from(Rc::new(VecModel::from(item.choices))),
+            };
+            if item.dip_switch {
+                dip_switches.push(entry);
+            } else {
+                settings.push(entry);
+            }
+        }
+        if !dip_switches.is_empty() {
+            settings.push(crate::ui::slint::CoreSetting {
+                label: "DIP Switches >".into(),
+                r#type: CoreSettingType::Submenu,
+                ..Default::default()
+            });
+        }
 
         let root = self.root.unwrap();
         let backend = root.global::<Backend>();
-        backend.set_core_settings(list);
+        backend.set_core_settings(ModelRc::from(Rc::new(VecModel::from(settings))));
+        backend.set_dip_switches(ModelRc::from(Rc::new(VecModel::from(dip_switches))));
     }
 }

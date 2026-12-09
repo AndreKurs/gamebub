@@ -332,10 +332,14 @@ impl CoreManager {
     pub fn persist_settings(&mut self) -> Result<(), std::io::Error> {
         assert!(self.stage == Stage::Running);
         let core = self.core_info.as_ref().unwrap();
-        let settings = self.core_settings.as_mut().unwrap();
+        let mut settings = self.core_settings.as_ref().unwrap().clone();
         if core.is_built_in {
             // Built-in cores don't use these settings, avoid confusion by not saving them.
             settings.settings.clear();
+        }
+        if let Some((profile, start)) = &self.dip_switch_profile {
+            let switches = settings.settings.split_off(*start);
+            settings.dip_switches.insert(profile.clone(), switches);
         }
 
         if !std::fs::exists(DIR_SETTINGS)? {
@@ -343,7 +347,7 @@ impl CoreManager {
         }
         let file = File::create(core.get_settings_path())?;
         let writer = BufWriter::with_capacity(256, file);
-        serde_json::to_writer(writer, settings).map_err(std::io::Error::other)
+        serde_json::to_writer(writer, &settings).map_err(std::io::Error::other)
     }
 
     /// Clear a file slot to 0xFF

@@ -230,6 +230,7 @@ impl Gba {
             name: "Game Boy Advance".try_into().unwrap(),
             author: "Game Bub".try_into().unwrap(),
             is_built_in: true,
+            dip_switch_address: None,
             core_dir: PathBuf::new(),
             uses_cartridge: CoreCartridgeMode::IfSelected,
             files: [
