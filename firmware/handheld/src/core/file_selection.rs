@@ -1,4 +1,9 @@
-use std::path::{Path, PathBuf};
+use std::{
+    collections::BTreeMap,
+    fs::File,
+    io::BufReader,
+    path::{Path, PathBuf},
+};
 
 use crate::ui;
 
@@ -7,6 +12,34 @@ use super::{CoreManager, Stage, DIR_SDCARD};
 /// Maximum number of files to show at once.
 /// TODO: save memory and increase this limit (or avoid altogether)
 const FILE_LIST_MAX: usize = 100;
+const ROM_FOLDERS_MAX_BYTES: u64 = 16 * 1024;
+
+fn configured_rom_folder(root: &Path, core_id: &str) -> Option<PathBuf> {
+    let file = File::open(root.join("rom-folders.json")).ok()?;
+    if file.metadata().ok()?.len() > ROM_FOLDERS_MAX_BYTES {
+        log::warn!("rom-folders.json exceeds {ROM_FOLDERS_MAX_BYTES} bytes");
+        return None;
+    }
+    let folders: BTreeMap<String, String> =
+        match serde_json::from_reader(BufReader::with_capacity(256, file)) {
+            Ok(folders) => folders,
+            Err(error) => {
+                log::warn!("Invalid rom-folders.json: {error}");
+                return None;
+            }
+        };
+    let folder = folders.get(core_id)?;
+    if !folder.split('/').all(|part| {
+        !part.is_empty()
+            && !part.ends_with([' ', '.'])
+            && !part.contains(|c: char| c.is_control() || "\\:*?\"<>|".contains(c))
+    }) {
+        log::warn!("Invalid ROM folder {folder:?} for {core_id}");
+        return None;
+    }
+    let path = root.join(folder);
+    path.is_dir().then_some(path)
+}
 
 impl CoreManager {
     pub(super) fn next_file_select(&mut self) {
@@ -45,12 +78,20 @@ impl CoreManager {
             .map(|(_, path)| path.as_path());
         let last_dir = last_path.and_then(|p| p.parent());
 
-        // Use the last path, or the last dir, or finally the root path.
+        let root = Path::new(DIR_SDCARD);
         let (initial_path, initial_dir) = match (last_path, last_dir) {
             (Some(file), Some(parent)) if file.is_file() => (file, parent),
             (_, Some(parent)) if parent.is_dir() => (parent, parent),
-            _ => (Path::new(DIR_SDCARD), Path::new(DIR_SDCARD)),
+            _ => (root, root),
         };
+        let rom_folder = if file.id == 0 && initial_dir == root {
+            configured_rom_folder(root, core.id.as_str())
+        } else {
+            None
+        };
+        let (initial_path, initial_dir) = rom_folder
+            .as_deref()
+            .map_or((initial_path, initial_dir), |folder| (folder, folder));
 
         ui::send(ui::Message::CoreFileSelectBegin {
             label: file.label.to_string(),
