@@ -23,6 +23,7 @@ pub const FILE_SET_SIZE: u32 = 0x0401;
 pub const FILE_READ: u32 = 0x0402;
 pub const FILE_WRITE: u32 = 0x0403;
 pub const FILE_FLUSH: u32 = 0x0404;
+pub const CONSOLE_SETTINGS: u32 = 0x0405;
 
 // Status
 #[allow(unused)]
@@ -152,6 +153,7 @@ impl CoreManager {
             FILE_READ => Self::handle_file_read,
             FILE_WRITE => Self::handle_file_write,
             FILE_FLUSH => Self::handle_file_flush,
+            CONSOLE_SETTINGS => Self::handle_console_settings,
             _ => {
                 log::warn!("Unknown core request 0x{:04X}", command_id);
                 // Mark command as "done" and "error".
@@ -165,8 +167,9 @@ impl CoreManager {
 
         // Run the command.
         drop(device);
-        let mut results = [0u32; 3];
-        let success = func(self, params, &mut results);
+        let mut words = [0u32; 4];
+        let results = &mut words[..if command_id == CONSOLE_SETTINGS { 4 } else { 3 }];
+        let success = func(self, params, results);
 
         // Write back any results.
         let mut device = Device::lock();

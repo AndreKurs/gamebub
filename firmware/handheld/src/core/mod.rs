@@ -21,6 +21,7 @@ pub use info::*;
 use settings::CoreSettings;
 
 mod command;
+mod console_settings;
 mod error;
 mod file_selection;
 mod files;
