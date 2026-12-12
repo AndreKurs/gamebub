@@ -102,6 +102,13 @@ pub struct CoreFile {
     #[serde(default = "default_transfer_speed")]
     pub max_transfer_speed: u32,
 
+    /// Time allowed for the core to prepare a file for export. Zero uses the standard timeout.
+    #[serde(default)]
+    pub export_prepare_ms: u32,
+    /// Keep the existing SD file when the core reports that there is nothing to export.
+    #[serde(default)]
+    pub preserve_empty: bool,
+
     /// Word size during transfer
     /// TODO: remove this, make all transfers 32-bit
     #[serde(skip)]

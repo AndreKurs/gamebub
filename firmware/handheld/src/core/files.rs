@@ -251,7 +251,7 @@ impl CoreManager {
             self.run_core_command(
                 &[command::FILE_READ_START, info.id as u32],
                 std::slice::from_mut(&mut file_size),
-                SETUP_TIMEOUT,
+                SETUP_TIMEOUT.max(Duration::from_millis(u64::from(info.export_prepare_ms.min(3000)))),
             )?;
             if let Some(override_size) = self
                 .core_handler
@@ -259,6 +259,15 @@ impl CoreManager {
                 .and_then(|x| x.get_file_size(info.id))
             {
                 file_size = override_size;
+            }
+
+            if file_size == 0 && info.preserve_empty {
+                self.run_core_command(
+                    &[command::FILE_READ_END, info.id as u32],
+                    &mut [],
+                    NOTIFY_TIMEOUT,
+                )?;
+                continue;
             }
 
             // Overwrite in place and truncate afterward if the file shrank.

@@ -121,6 +121,8 @@ impl Gameboy {
                     address: 0x3000_0000, // SDRAM
                     max_size: 8 * 1024 * 1024,
                     exact_size: 0,
+                    export_prepare_ms: 0,
+                    preserve_empty: false,
                     max_transfer_speed: 10_000, // 10 MB/s
                     transfer_word_size: fpga::FpgaSpiWordSize::Bits32,
                 },
@@ -140,6 +142,8 @@ impl Gameboy {
                     address: 0x4000_0000, // SRAM
                     max_size: 128 * 1024 + 48,
                     exact_size: 0,
+                    export_prepare_ms: 0,
+                    preserve_empty: false,
                     max_transfer_speed: 5_000, // 5 MB/s
                     transfer_word_size: fpga::FpgaSpiWordSize::Bits16,
                 },
@@ -159,6 +163,8 @@ impl Gameboy {
                     address: 0x1000_0000 + 256,
                     max_size: 0,
                     exact_size: 2048 + 256,
+                    export_prepare_ms: 0,
+                    preserve_empty: false,
                     max_transfer_speed: 5_000, // 5 MB/s
                     transfer_word_size: fpga::FpgaSpiWordSize::Bits8,
                 },
@@ -178,6 +184,8 @@ impl Gameboy {
                     address: 0x1000_0000,
                     max_size: 0,
                     exact_size: 256,
+                    export_prepare_ms: 0,
+                    preserve_empty: false,
                     max_transfer_speed: 5_000, // 5 MB/s
                     transfer_word_size: fpga::FpgaSpiWordSize::Bits8,
                 },
