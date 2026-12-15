@@ -325,6 +325,7 @@ impl Gba {
             settings: [
                 CoreSetting {
                     id: SETTING_COLOR_CORRECTIONS,
+                    dip_switch: false,
                     label: "Color Corrections".into(),
                     address: 0xFFFF_FFFF,
                     mask: 0,
@@ -342,6 +343,7 @@ impl Gba {
                 },
                 CoreSetting {
                     id: SETTING_GAME_BOY_PLAYER,
+                    dip_switch: false,
                     label: "Enable Game Boy Player".into(),
                     address: 0xFFFF_FFFF,
                     mask: 0,

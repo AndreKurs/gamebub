@@ -121,6 +121,9 @@ pub struct CoreSetting {
     pub id: u16,
     /// User-visible label
     pub label: SharedString,
+    /// A board-wide switch shown alongside any per-game DIP settings.
+    #[serde(default)]
+    pub dip_switch: bool,
     /// Address of the setting in the core
     #[serde(deserialize_with = "deserialize_hex_u32")]
     pub address: u32,
@@ -187,9 +190,14 @@ impl CoreInfo {
             return Ok(None);
         };
         let sidecar = format!("{filename}.dips.json");
-        let Some(descriptor) = try_read_json::<DipSwitches>(
+        let descriptor = try_read_json::<DipSwitches>(
             asset.parent().unwrap_or(Path::new(".")), &sidecar
-        )? else {
+        )?;
+        let descriptor = match descriptor {
+            Some(descriptor) => Some(descriptor),
+            None => try_read_json(&self.core_dir.join("dips"), &sidecar)?,
+        };
+        let Some(descriptor) = descriptor else {
             return Ok(None);
         };
         validate_settings(&descriptor.settings)?;

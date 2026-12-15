@@ -78,7 +78,7 @@ impl CoreManager {
                 };
                 CoreSettingUiItem {
                     id,
-                    dip_switch: self.dip_switch_profile.as_ref()
+                    dip_switch: setting.dip_switch || self.dip_switch_profile.as_ref()
                         .is_some_and(|(_, start)| index >= *start),
                     label: setting.label.clone(),
                     setting_type: match &setting.inner {

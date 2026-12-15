@@ -195,6 +195,7 @@ impl Gameboy {
             settings: [
                 CoreSetting {
                     id: SETTING_GB_MODE,
+                    dip_switch: false,
                     label: "Enable GB Mode".into(),
                     address: 0xFFFF_FFFF,
                     mask: 0,
@@ -203,6 +204,7 @@ impl Gameboy {
                 },
                 CoreSetting {
                     id: SETTING_GBC_COLOR_CORRECTIONS,
+                    dip_switch: false,
                     label: "GBC Color Corrections".into(),
                     address: 0xFFFF_FFFF,
                     mask: 0,
@@ -220,6 +222,7 @@ impl Gameboy {
                 },
                 CoreSetting {
                     id: SETTING_GB_COLOR_PALETTE,
+                    dip_switch: false,
                     label: "GB Color Palette".into(),
                     address: 0xFFFF_FFFF,
                     mask: 0,

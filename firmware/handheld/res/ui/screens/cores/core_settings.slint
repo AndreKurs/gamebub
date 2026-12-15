@@ -1,5 +1,5 @@
 import { Backend } from "../../common.slint";
-import { ListView } from "../../components/list_view.slint";
+import { ListContainer, ListView } from "../../components/list_view.slint";
 import { ChoicePopup } from "../../components/choice_popup.slint";
 import { CoreSetting, CoreSettingType } from "types.slint";
 
@@ -17,14 +17,17 @@ component CoreSettingListItem {
     Text {
         x: 4px;
         height: 100%;
-        max-width: parent.width - 8px;
+        width: max(0px, (item.type == CoreSettingType.checkbox
+            ? check-box.x : item.type == CoreSettingType.list
+            ? choice-value.x : parent.width) - 8px);
         text: item.label;
         vertical-alignment: center;
         horizontal-alignment: left;
         overflow: elide;
     }
 
-    if item.type == CoreSettingType.checkbox: Rectangle {
+    check-box := Rectangle {
+        visible: item.type == CoreSettingType.checkbox;
         background: white;
         x: parent.width - self.width - 4px;
         width: self.height;
@@ -42,10 +45,14 @@ component CoreSettingListItem {
         }
     }
 
-    if item.type == CoreSettingType.list: Text {
+    choice-value := Text {
+        visible: item.type == CoreSettingType.list;
         x: parent.width - self.width - 4px;
+        width: min(self.preferred-width, parent.width * 0.62);
         height: 100%;
         vertical-alignment: center;
+        horizontal-alignment: right;
+        overflow: elide;
         text: (item.value >= 0 && item.value < item.choices.length) ? item.choices[item.value] : "";
     }
 }
@@ -98,9 +105,10 @@ export component CoreSettingList inherits FocusScope {
     i-choice-popup := ChoicePopup {
         width: parent.width;
         height: parent.height;
+        card-width: 180px;
         choices: i-list.has-selection() ? i-list.model[i-list.current-item].choices : [];
         initial-item: i-list.has-selection() ? i-list.model[i-list.current-item].value : 0;
-        anchor-y: i-list.current-item * 20px + i-list.viewport-y;
+        anchor-y: i-list.current-item * 20px + i-list.viewport-y + 2px;
 
         selected(index) => {
             if (i-list.has-selection()) {
@@ -109,16 +117,23 @@ export component CoreSettingList inherits FocusScope {
         }
     }
 
-    i-list := CoreSettingListBase {
+    ListContainer {
         width: 100%;
         height: 100%;
-        model: root.in-dip-switches ? Backend.dip-switches : Backend.core-settings;
+        border-width: 0px;
+        viewport-y: i-list.viewport-y;
+        viewport-height: i-list.viewport-height;
+        visible-height: i-list.visible-height;
+
+        i-list := CoreSettingListBase {
+            width: 100%;
+            height: 100%;
+            model: root.in-dip-switches ? Backend.dip-switches : Backend.core-settings;
+        }
     }
 
     key-pressed(event) => {
-        if (event.text == "b" && !event.repeat && root.in-dip-switches) {
-            root.in-dip-switches = false;
-            i-list.current-item = root.parent-item;
+        if (event.text == "b" && root.in-dip-switches) {
             return accept;
         }
         if (event.text == Key.UpArrow) {
@@ -131,6 +146,15 @@ export component CoreSettingList inherits FocusScope {
         }
         if (event.text == "a" && !event.repeat && i-list.has-selection()) {
             root.activate-item(i-list.model[i-list.current-item]);
+            return accept;
+        }
+        reject
+    }
+
+    key-released(event) => {
+        if (event.text == "b" && root.in-dip-switches) {
+            root.in-dip-switches = false;
+            i-list.current-item = root.parent-item;
             return accept;
         }
         reject
