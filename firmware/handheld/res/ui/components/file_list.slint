@@ -84,10 +84,10 @@ export component FileListView inherits FileListViewBase {
             } else if (event.text == "a" && !event.repeat && root.has-selection()) {
                 root.on-item-selected(root.current-item);
                 return accept;
-            } else if (event.text == "l") {
+            } else if (event.text == Key.LeftArrow || event.text == "l") {
                 root.select-page-up();
                 return accept;
-            } else if (event.text == "r") {
+            } else if (event.text == Key.RightArrow || event.text == "r") {
                 root.select-page-down();
                 return accept;
             }

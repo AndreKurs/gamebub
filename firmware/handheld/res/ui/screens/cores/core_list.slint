@@ -88,10 +88,10 @@ export component CoreList {
             } else if (event.text == "b") {
                 on-cancel();
                 return accept;
-            } else if (event.text == "l") {
+            } else if (event.text == Key.LeftArrow || event.text == "l") {
                 i-list.select-page-up();
                 return accept;
-            } else if (event.text == "r") {
+            } else if (event.text == Key.RightArrow || event.text == "r") {
                 i-list.select-page-down();
                 return accept;
             }

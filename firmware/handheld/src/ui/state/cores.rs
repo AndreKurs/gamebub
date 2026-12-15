@@ -77,8 +77,8 @@ impl UiState {
             let mut state = state.borrow_mut();
             let root: crate::ui::slint::MainWindow = state.root.unwrap();
             let backend = root.global::<Backend>();
-            let list = backend.get_core_file_select_list();
-            if let Some(data) = list.row_data(index as usize) {
+            let row = backend.get_core_file_select_list().row_data(index as usize);
+            if let Some(data) = row {
                 if data.icon == FileIcon::Nope {
                     // No file
                     state.cores_handle_file_select_selected(PathBuf::new(), "");
@@ -208,7 +208,7 @@ impl UiState {
     }
 
     pub fn cores_handle_file_select_selected(&mut self, path: PathBuf, filename: &str) {
-        if filename == ".." {
+        let selected_path = if filename == ".." {
             if self.core_file_select_directory == Path::new(BASE_DIR) {
                 log::warn!("No parent directory");
                 return;
@@ -223,27 +223,25 @@ impl UiState {
                 .unwrap()
                 .to_string();
             self.core_file_select_directory.pop();
-            worker::send(worker::Message::CoreFileSelected(
-                self.core_file_select_directory.clone(),
-            ));
+            self.core_file_select_directory.clone()
         } else if filename.is_empty() {
-            worker::send(worker::Message::CoreFileSelected(PathBuf::new()));
-        } else if path.is_dir() {
-            log::info!("Entering subdirectory {}", filename);
-            self.core_file_select_filename.clear();
-            self.core_file_select_directory.push(filename);
-            worker::send(worker::Message::CoreFileSelected(
-                self.core_file_select_directory.clone(),
-            ));
+            PathBuf::new()
         } else {
-            worker::send(worker::Message::CoreFileSelected(path));
-        }
+            if path.is_dir() {
+                log::info!("Entering subdirectory {}", filename);
+                self.core_file_select_filename.clear();
+                self.core_file_select_directory.push(filename);
+            }
+            path
+        };
 
-        self.root
-            .unwrap()
-            .global::<Backend>()
-            .set_core_file_select_is_loading(true);
+        let root = self.root.unwrap();
+        let backend = root.global::<Backend>();
+        backend.set_core_file_select_is_loading(true);
+        backend.set_core_file_select_list(ModelRc::default());
+        backend.set_core_file_select_index(-1);
         self.cores_file_select_update_path();
+        worker::send(worker::Message::CoreFileSelected(selected_path));
     }
 
     pub fn cores_file_select_set_error(&mut self, error: String) {

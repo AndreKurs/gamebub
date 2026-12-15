@@ -10,14 +10,6 @@ export component CoreFileSelect {
 
     forward-focus: list;
 
-    // TODO: correctly label new item when the list changes
-
-    // Hack to call set-current-item when the backend forces a new item.
-    private property <int> _selected-index: Backend.core-file-select-index;
-    changed _selected-index => {
-        list.set-current-item(Backend.core-file-select-index);
-    }
-
     i-focus-scope := FocusScope {
         key-pressed(event) => {
             if (Backend.core-file-select-is-loading) {
@@ -25,7 +17,6 @@ export component CoreFileSelect {
             } else if (has-error) {
                 if (event.text == "a" || event.text == "b") {
                     Backend.core-file-select-error = "";
-                    list.set-current-item(Backend.core-file-select-index);
                 }
                 accept
             } else if (event.text == "b" && !event.repeat) {
@@ -58,14 +49,11 @@ export component CoreFileSelect {
 
                 list := FileListView {
                     model: Backend.core-file-select-list;
+                    current-item <=> Backend.core-file-select-index;
                     wrap: true;
                     disabled: Backend.core-file-select-is-loading || has-error;
                     on-item-selected(i) => {
-                        Backend.core-file-select-index = i;
                         Backend.core-file-select-selected(i);
-                    }
-                    current-item-changed(i) => {
-                        // TODO
                     }
                 }
             }

@@ -98,20 +98,30 @@ export component ListView {
         root.step-selection(-1, root.wrap);
     }
 
-    public function select-page-up() {
-        if (root.item-height > 0px) {
-            root.step-selection(-max(1, floor(root.visible-height / root.item-height)), false);
-        }
-    }
-
     public function select-down() {
         root.step-selection(1, root.wrap);
     }
 
-    public function select-page-down() {
-        if (root.item-height > 0px) {
-            root.step-selection(max(1, floor(root.visible-height / root.item-height)), false);
+    function step-page(direction: int, previous-item: int, previous-y: length) {
+        if (root.item-height <= 0px) {
+            return;
         }
+        root.step-selection(direction * max(1, floor(root.visible-height / root.item-height)), false);
+        if (previous-item >= 0 && previous-item != root.current-item) {
+            root.viewport-y = clamp(
+                previous-y - (root.current-item - previous-item) * root.item-height,
+                min(0px, root.visible-height - root.viewport-height),
+                0px
+            );
+        }
+    }
+
+    public function select-page-up() {
+        root.step-page(-1, root.current-item, root.viewport-y);
+    }
+
+    public function select-page-down() {
+        root.step-page(1, root.current-item, root.viewport-y);
     }
 
     horizontal-stretch: 1;

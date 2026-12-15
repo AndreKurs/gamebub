@@ -10,9 +10,15 @@ use crate::ui;
 use super::{CoreManager, Stage, DIR_SDCARD};
 
 /// Maximum number of files to show at once.
-/// TODO: save memory and increase this limit (or avoid altogether)
-const FILE_LIST_MAX: usize = 100;
+const FILE_LIST_MAX: usize = 512;
+// Filenames stay in the ESP32 heap even though Slint renders only visible rows.
+const FILE_LIST_MAX_NAME_BYTES: usize = 64 * 1024;
 const ROM_FOLDERS_MAX_BYTES: u64 = 16 * 1024;
+
+struct FileList {
+    files: Vec<(String, bool)>,
+    truncated: bool,
+}
 
 fn configured_rom_folder(root: &Path, core_id: &str) -> Option<PathBuf> {
     let file = File::open(root.join("rom-folders.json")).ok()?;
@@ -137,36 +143,38 @@ impl CoreManager {
     }
 
     fn send_core_file_list(&self, path: &Path) {
-        let files = match self.list_core_files(path) {
-            Ok(files) => files,
+        match self.list_core_files(path) {
+            Ok(list) => {
+                ui::send(ui::Message::CoreFileSelectList(list.files));
+                if list.truncated {
+                    ui::send(ui::Message::CoreFileSelectError(
+                        "Directory listing limit reached:\nsome items will be hidden".into(),
+                    ));
+                }
+            }
             Err(e) => {
                 log::warn!("Error listing directory: {:?}", e);
+                ui::send(ui::Message::CoreFileSelectList(Vec::new()));
                 ui::send(ui::Message::CoreFileSelectError(format!(
                     "Error listing directory:\n{}",
                     e,
                 )));
-                Vec::new()
             }
-        };
-        let truncated = files.len() >= FILE_LIST_MAX;
-        ui::send(ui::Message::CoreFileSelectList(files));
-        if truncated {
-            let message =
-                format!("More than {FILE_LIST_MAX} items in directory:\nsome items will be hidden");
-            ui::send(ui::Message::CoreFileSelectError(message));
         }
     }
 
     /// Get the list of eligible files for the file select menu at the given directory
-    fn list_core_files(&self, path: &Path) -> std::io::Result<Vec<(String, bool)>> {
+    fn list_core_files(&self, path: &Path) -> std::io::Result<FileList> {
         // Assumes we're in a valid file selection stage.
         let file_index = match self.stage {
             Stage::LoadSelectFile(i) => i,
             _ => panic!(),
         };
 
+        let file = &self.core_info.as_ref().unwrap().files[file_index];
+
         // Prepend . to extensions to make matching easier
-        let extensions = self.core_info.as_ref().unwrap().files[file_index]
+        let extensions = file
             .extensions
             .iter()
             .map(|e| {
@@ -177,39 +185,39 @@ impl CoreManager {
             })
             .collect::<arrayvec::ArrayVec<_, 4>>();
 
-        let mut files = path
-            .read_dir()?
-            .filter_map(|e| {
-                let e = e.ok()?;
-                let name = e.file_name();
-                let name = name.to_str()?;
-                let kind = e.metadata().ok()?.file_type();
-                if name.starts_with(".") {
-                    return None;
-                }
-                if kind.is_file() && !extensions.iter().any(|&e| name.ends_with(e.as_str())) {
-                    return None;
-                }
-
-                Some((name.to_string(), kind))
-            })
-            .take(FILE_LIST_MAX)
-            .collect::<Vec<_>>();
-        files.sort_unstable_by(|f1, f2| {
-            // 1) Directories first
-            let directory_order = f1.1.is_file().cmp(&f2.1.is_file());
-            // 2) then naturally by filename
-            directory_order.then_with(|| natord::compare_ignore_case(&f1.0, &f2.0))
+        let entries = path.read_dir()?.filter_map(|entry| {
+            let entry = entry.ok()?;
+            let name = entry.file_name().into_string().ok()?;
+            if name.starts_with('.') {
+                return None;
+            }
+            let kind = entry.file_type().ok()?;
+            if kind.is_file() && !extensions.iter().any(|e| name.ends_with(e.as_str())) {
+                return None;
+            }
+            Some((name, kind.is_dir()))
         });
 
-        // If this file is optional, make a "nope" entry.
-        let no_file = if self.core_info.as_ref().unwrap().files[file_index].optional {
-            Some((String::new(), false))
-        } else {
-            None
-        };
-        let files =
-            std::iter::chain(no_file, files.into_iter().map(|f| (f.0, f.1.is_dir()))).collect();
-        Ok(files)
+        let mut files = Vec::new();
+        let mut name_bytes = 0;
+        let mut truncated = false;
+        for (name, is_dir) in entries {
+            if files.len() == FILE_LIST_MAX || name_bytes + name.len() > FILE_LIST_MAX_NAME_BYTES {
+                truncated = true;
+                break;
+            }
+            name_bytes += name.len();
+            files.push((name, is_dir));
+        }
+        files.sort_unstable_by(|f1, f2| {
+            f2.1.cmp(&f1.1)
+                .then_with(|| natord::compare_ignore_case(&f1.0, &f2.0))
+        });
+
+        if file.optional {
+            files.reserve_exact(1);
+            files.insert(0, (String::new(), false));
+        }
+        Ok(FileList { files, truncated })
     }
 }
