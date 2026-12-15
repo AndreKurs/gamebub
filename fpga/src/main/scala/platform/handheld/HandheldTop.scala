@@ -428,6 +428,10 @@ class HandheldTop[T <: Core](coreFactory: () => T, revision: Revision) extends M
     val darken = Bool()
   }))
   val controlFramebufferLock = RegInit(false.B)
+  val hasPresentation = core.getInterface("videoFilter").nonEmpty
+  val controlPresentation = RegInit(0.U(9.W))
+  val frameRate = Module(new GameBubFrameRate(clockSystemHz))
+  frameRate.io.vblank := coreVideo.vblank
 
   val controlCommandHost = RegInit(0.U.asTypeOf(Output(new HostV0.CommandChannel)))
   val controlCommandCore = RegInit(0.U.asTypeOf(Output(new HostV0.CommandChannel)))
@@ -456,6 +460,7 @@ class HandheldTop[T <: Core](coreFactory: () => T, revision: Revision) extends M
       0x0104 -> RegisterMap.Entry.r(Cat(videoColorDepthR.U(8.W), videoColorDepthG.U(8.W), videoColorDepthB.U(8.W))),
       // Input capabilities
       0x0108 -> RegisterMap.Entry.r(input.capabilities.U),
+      0x010C -> RegisterMap.Entry.r(Mux(hasPresentation.B, "h42554201".U, 0.U)),
 
       // Framework control
       0x1000 -> RegisterMap.Entry.rw(controlInterruptEnable),
@@ -474,6 +479,7 @@ class HandheldTop[T <: Core](coreFactory: () => T, revision: Revision) extends M
       0x1014 -> RegisterMap.Entry.w(controlVibrate),
       0x1018 -> RegisterMap.Entry.w(controlVideoFilter),
       0x101C -> RegisterMap.Entry.w(controlFramebufferLock),
+      0x1020 -> RegisterMap.Entry.rw(controlPresentation),
 
       0x1100 -> RegisterMap.Entry.rw(controlCommandHost),
       0x1104 -> RegisterMap.Entry.rw(controlCommandCore),
@@ -602,11 +608,13 @@ class HandheldTop[T <: Core](coreFactory: () => T, revision: Revision) extends M
   }
   io.hdmiClockPowerDown := hdmiClockPowerTimer === 0.U
 
+  val systemPresentationClock = clock
   val reset_av = withClock(io.clock_av) { XpmCdcSyncRst(reset) }
   val displayReadingFrame = Wire(UInt(1.W))
   withClockAndReset (clock = io.clock_av, reset = reset_av) {
     val videoX = Wire(UInt(10.W))
     val videoY = Wire(UInt(10.W))
+    val presentationControl = XpmCdcHandshake.continuous(systemPresentationClock, controlPresentation)
     val framebufferReadAddress = Wire(UInt(log2Ceil(videoWidth * videoHeight).W))
     val overlayReadAddress = Wire(UInt(log2Ceil(overlayWidth * overlayHeight).W))
 
@@ -629,7 +637,21 @@ class HandheldTop[T <: Core](coreFactory: () => T, revision: Revision) extends M
 
     // Apply core video filter
     videoFilterIn := framebufferRead
-    val framebufferColor = videoFilterOut
+    val framebufferColor = WireDefault(videoFilterOut)
+    val gameScaler = Option.when(hasPresentation) {
+      val scaler = Module(new GameBubScaler(videoWidth, videoHeight, videoWidth, videoHeight,
+        8, 8, 8, readLatency = 3 + videoFilterLatency,
+        lcdWidth = revision.displayWidth, lcdHeight = if (revision.displayRotate) revision.displayHeight else ST7262.activeHeight,
+        lcdCenterBias = revision.displayOffsetX,
+        lcdRotated = revision.displayRotate))
+      GameBubPresentation.connect(scaler, presentationControl, 0.U, false.B)
+      scaler.io.fetchData := videoFilterOut
+      scaler.io.x := videoX
+      scaler.io.y := videoY
+      scaler.io.pictureWidth := videoWidth.U
+      scaler.io.pictureHeight := videoHeight.U
+      scaler
+    }
     videoFilterReset := reset_av
 
     // Similar for overlay framebuffer.
@@ -696,6 +718,29 @@ class HandheldTop[T <: Core](coreFactory: () => T, revision: Revision) extends M
     val regHdmiFrame = RegInit(0.U(1.W))
 
     val hdmiEnable = XpmCdcSingle(clock, hdmiActive)
+    val fpsOverlay = Module(new GameBubFpsOverlay)
+    fpsOverlay.io.enabled := presentationControl(5)
+    val fpsData = XpmCdcHandshake.continuous(systemPresentationClock, frameRate.io.digits)
+    val fpsLcdVsync = dpiDriverIo.signals.vsync
+    val fpsHdmiStart = io.hdmiCx === 0.U && io.hdmiCy === (hdmiFrameHeight - 1).U
+    val fpsFrameStart = Mux(hdmiEnable, fpsHdmiStart, fpsLcdVsync && !RegNext(fpsLcdVsync, false.B))
+    fpsOverlay.io.digits := RegEnable(fpsData, 0.U(8.W), fpsFrameStart)
+    fpsOverlay.io.x := videoX
+    fpsOverlay.io.y := videoY
+    when (fpsOverlay.io.box && !(overlayRead.a.asBool && overlayInBounds)) {
+      val gray = Mux(fpsOverlay.io.ink, 255.U, 24.U)
+      videoOutput.r := gray
+      videoOutput.g := gray
+      videoOutput.b := gray
+    }
+    gameScaler.foreach { scaler =>
+      val lcdVsync = dpiDriverIo.signals.vsync
+      val lcdFrameStart = lcdVsync && !RegNext(lcdVsync, false.B)
+      val hdmiFrameStart = io.hdmiCx === 0.U && io.hdmiCy === (hdmiFrameHeight - 1).U
+      scaler.io.hdmi := hdmiEnable
+      scaler.io.frameStart := Mux(hdmiEnable, hdmiFrameStart, lcdFrameStart) ||
+        hdmiEnable =/= RegNext(hdmiEnable, false.B)
+    }
     when (hdmiEnable) {
       dpiDriver.reset := true.B
       val screenWidth = 720
@@ -761,6 +806,12 @@ class HandheldTop[T <: Core](coreFactory: () => T, revision: Revision) extends M
       val dpiY = if (revision.displayRotate) dpiDriverIo.pixelX else dpiDriverIo.pixelY
       videoX := dpiX
       videoY := dpiY
+      def wrapped(pixel: UInt, size: Int): UInt = Mux(pixel >= size.U,
+        pixel | ((1 << 10) - (1 << pixel.getWidth)).U, pixel)
+      gameScaler.foreach { scaler =>
+        if (revision.displayRotate) scaler.io.y := wrapped(dpiY, screenHeight)
+        else scaler.io.x := wrapped(dpiX, screenWidth)
+      }
       framebufferIndex := dpiDriverIo.displayFrame
 
       // Scale and center framebuffer without output video.
@@ -795,6 +846,13 @@ class HandheldTop[T <: Core](coreFactory: () => T, revision: Revision) extends M
         dpiY >= overlayOffsetY.U &&
         dpiY < (overlayOffsetY + (overlayHeight * overlayScale)).U
       // TODO: re-add overlay X/Y positioning control if needed
+    }
+    gameScaler.foreach { scaler =>
+      when (scaler.io.active) {
+        framebufferReadAddress := scaler.io.fetchAddress
+        framebufferInBounds := scaler.io.visible
+        framebufferColor := scaler.io.pixel
+      }
     }
   }
 

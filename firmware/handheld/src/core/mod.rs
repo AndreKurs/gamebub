@@ -302,6 +302,7 @@ impl CoreManager {
         }
 
         self.load_files()?;
+        self.load_presentation();
         self.load_dip_switches()?;
 
         // Transmit initial settings values
@@ -318,8 +319,10 @@ impl CoreManager {
                     continue;
                 }
 
-                if let Some(core_handler) = self.core_handler.get_mut() {
-                    core_handler.on_setting_changed(id, value);
+                if setting.address != fpga::REG_CTRL_PRESENTATION {
+                    if let Some(core_handler) = self.core_handler.get_mut() {
+                        core_handler.on_setting_changed(id, value);
+                    }
                 }
                 self.setting_send(setting, value);
             }

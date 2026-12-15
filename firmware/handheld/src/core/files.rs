@@ -9,7 +9,7 @@ use esp_idf_svc::hal::units::Hertz;
 
 use crate::{
     device::{
-        drivers::fpga::{SpiCommand, MAX_SPI_READ_CLOCK},
+        drivers::fpga::{self, SpiCommand, MAX_SPI_READ_CLOCK},
         Device,
     },
     ui,
@@ -342,13 +342,22 @@ impl CoreManager {
         assert!(self.stage == Stage::Running);
         let core = self.core_info.as_ref().unwrap();
         let mut settings = self.core_settings.as_ref().unwrap().clone();
-        if core.is_built_in {
-            // Built-in cores don't use these settings, avoid confusion by not saving them.
-            settings.settings.clear();
-        }
         if let Some((profile, start)) = &self.dip_switch_profile {
             let switches = settings.settings.split_off(*start);
             settings.dip_switches.insert(profile.clone(), switches);
+        }
+        let is_presentation = |id| core.settings.iter().any(|setting| {
+            setting.id == id && setting.address == fpga::REG_CTRL_PRESENTATION
+        });
+        let presentation: Vec<_> = settings.settings.iter().copied()
+            .filter(|entry| is_presentation(entry.0)).collect();
+        if !presentation.is_empty() {
+            settings.presentation = presentation;
+            settings.settings.retain(|entry| !is_presentation(entry.0));
+        }
+        if core.is_built_in {
+            // The built-in core handlers persist their own settings.
+            settings.settings.clear();
         }
 
         if !std::fs::exists(DIR_SETTINGS)? {

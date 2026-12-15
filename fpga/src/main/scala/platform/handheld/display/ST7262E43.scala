@@ -4,6 +4,7 @@ import chisel3._
 import chisel3.util._
 
 object ST7262 {
+    val activeHeight = 400
     def getClockDisplayHz(framePeriod: Double): (Int, Int) = {
         (26_099_000, 26_100_000)
     }
@@ -17,7 +18,7 @@ class ST7262E43(
   sourceFramePeriod: Double,
 ) extends Module {
   val hActive = 800
-  val vActive = 400
+  val vActive = ST7262.activeHeight
   val io = IO(new DisplayDriverIO(hActive, vActive))
 
   val currentFrame = RegInit(0.U(1.W))
