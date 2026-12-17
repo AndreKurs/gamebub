@@ -219,11 +219,16 @@ impl CoreManager {
 
     pub(super) fn persist_files(&mut self) -> Result<(), CoreError> {
         assert!(self.stage == Stage::Running);
-        let core = self.core_info.as_ref().unwrap();
+        self.close_on_demand_file()?;
+        let exports = self.persist_file_exports();
+        // Servicing a core request while waiting for export can reopen a file.
+        let close = self.close_on_demand_file();
+        exports.and(close)
+    }
 
-        // First, handle the open on-demand file (if any) before we start
-        // opening other files.
-        if let Some(file) = &mut self.open_on_demand_file {
+    fn close_on_demand_file(&mut self) -> Result<(), CoreError> {
+        let core = self.core_info.as_ref().unwrap();
+        if let Some(file) = self.open_on_demand_file.take() {
             if let Some(info) = core.files.iter().find(|f| f.id == file.id) {
                 if !info.read_only {
                     file.file.sync_all().map_err(|_| {
@@ -231,10 +236,14 @@ impl CoreManager {
                     })?;
                 }
             }
-            self.open_on_demand_file = None;
         }
+        Ok(())
+    }
 
-        for (i, info) in core.files.iter().enumerate() {
+    fn persist_file_exports(&mut self) -> Result<(), CoreError> {
+        let file_count = self.core_info.as_ref().unwrap().files.len();
+        for i in 0..file_count {
+            let info = &self.core_info.as_ref().unwrap().files[i];
             if info.read_only || info.on_demand {
                 continue;
             }
@@ -247,12 +256,11 @@ impl CoreManager {
             };
             log::info!("Saving file {} to {}", info.label, path.display());
 
-            let mut file_size = 0u32;
-            self.run_core_command(
-                &[command::FILE_READ_START, info.id as u32],
-                std::slice::from_mut(&mut file_size),
+            let mut file_size = self.start_file_export(
+                info.id,
                 SETUP_TIMEOUT.max(Duration::from_millis(u64::from(info.export_prepare_ms.min(3000)))),
             )?;
+            let info = &self.core_info.as_ref().unwrap().files[i];
             if let Some(override_size) = self
                 .core_handler
                 .get_mut()

@@ -69,6 +69,32 @@ impl CoreManager {
         response: &mut [u32],
         timeout: Duration,
     ) -> Result<(), CoreError> {
+        Self::run_core_command_while(request, response, timeout, || {})
+    }
+
+    pub(super) fn start_file_export(
+        &mut self,
+        file_id: u16,
+        timeout: Duration,
+    ) -> Result<u32, CoreError> {
+        let mut size = 0;
+        Self::run_core_command_while(
+            &[FILE_READ_START, u32::from(file_id)],
+            std::slice::from_mut(&mut size),
+            timeout,
+            // A checkpoint may still need a disc read. The worker cannot
+            // service its queued FPGA interrupt while it waits for export.
+            || self.handle_core_request(),
+        )?;
+        Ok(size)
+    }
+
+    fn run_core_command_while(
+        request: &[u32],
+        response: &mut [u32],
+        timeout: Duration,
+        mut while_waiting: impl FnMut(),
+    ) -> Result<(), CoreError> {
         assert!(!request.is_empty());
         // Write command and arguments
         {
@@ -94,6 +120,7 @@ impl CoreManager {
                 break status;
             }
             drop(device);
+            while_waiting();
             std::thread::sleep(CORE_POLL_INTERVAL);
         };
 
